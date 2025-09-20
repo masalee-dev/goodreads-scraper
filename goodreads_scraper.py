@@ -118,3 +118,102 @@ class GoodreadsAutobiographyScraper:
         while page <= max_pages:
             url = f"{self.autobiography_url}?page={page}"
             logger.info(f"Scraping page {page}: {url}")
+
+            if self.use_selenium:
+                html_content = self.get_page_with_selenium(url)
+            else:
+                html_content = self.get_page_with_requests(url)
+
+            if not html_content:
+                logger.warning(f"No content retrieved for page {page}")
+                break
+
+            links = self.extract_book_links(html_content)
+
+            if not links:
+                logger.info(f"No more books found on page {page}")
+                break
+
+            all_links.extend(links)
+            page += 1
+
+            # Random delay between pages
+            time.sleep(random.uniform(2, 5))
+
+        # Remove duplicates
+        unique_links = list(set(all_links))
+        logger.info(f"Total unique book links found: {len(unique_links)}")
+        return unique_links
+
+    def extract_book_metadata(self, book_url):
+        """Extract detailed metadata from a book page"""
+        logger.info(f"Extracting metadata from: {book_url}")
+
+        if self.use_selenium:
+            html_content = self.get_page_with_selenium(book_url)
+        else:
+            html_content = self.get_page_with_requests(book_url)
+
+        if not html_content:
+            return None
+
+        soup = BeautifulSoup(html_content, 'html.parser')
+
+        # Initialized metadata dictionary
+        metadata = {
+            'Book Title': '',
+            'Original Title': '',
+            'Author': '',
+            'First Publish Date': '',
+            'Number of Ratings': 0,
+            'Number of Reviews': 0,
+            'Average Rating Score': 0.0,
+            'Short Description': '',
+            'Language': '',
+            'ISBN': '',
+            'URL': book_url
+        }
+
+        try:
+            # Book Title
+            title_elem = soup.find('h1', {'data-testid': 'bookTitle'}) or soup.find('h1', class_='gr-h1')
+            if title_elem:
+                metadata['Book Title'] = title_elem.get_text(strip=True)
+
+            # Author
+            author_elem = soup.find('span', {'data-testid': 'name'}) or soup.find('a', class_='authorName')
+            if author_elem:
+                metadata['Author'] = author_elem.get_text(strip=True)
+
+            # Ratings and Reviews
+            rating_elem = soup.find('div', {'data-testid': 'RatingStatistics'})
+            if rating_elem:
+                # Average rating
+                avg_rating = rating_elem.find('div', class_='RatingStatistics_rating')
+                if avg_rating:
+                    rating_text = avg_rating.get_text(strip=True)
+                    rating_match = re.search(r'(\d+\.?\d*)', rating_text)
+                    if rating_match:
+                        metadata['Average Rating Score'] = float(rating_match.group(1))
+
+                # Number of ratings and reviews
+                stats_text = rating_elem.get_text()
+                ratings_match = re.search(r'([\d,]+)\s+ratings?', stats_text)
+                reviews_match = re.search(r'([\d,]+)\s+reviews?', stats_text)
+
+                if ratings_match:
+                    metadata['Number of Ratings'] = int(ratings_match.group(1).replace(',', ''))
+                if reviews_match:
+                    metadata['Number of Reviews'] = int(reviews_match.group(1).replace(',', ''))
+
+            # Publication date
+            pub_date_elem = soup.find('p', {'data-testid': 'publicationInfo'})
+            if pub_date_elem:
+                pub_text = pub_date_elem.get_text(strip=True)
+                date_match = re.search(r'(\d{4})', pub_text)
+                if date_match:
+                    metadata['First Publish Date'] = date_match.group(1)
+
+            # Description
+            desc_elem = soup.fin('div', {'data-testid': 'description'})
+
